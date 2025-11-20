@@ -1,0 +1,205 @@
+DOCUMENTATION ON BETA HEALTH PYTHON PROJECT:
+Step 1: We have to login on HOSTINGER VPS in terminal.
+Step 2: We have to install git to clone the project.
+•	Sudo yum install git -y
+•	Sudo git clone https://github.com/spydtech/BetaHealth.git
+Step 3: We have to Install python.
+•	Sudo yum install python3 -y
+Step 4: We have to install python pip.
+•	Sudo yum install python3-pip -y
+Step 5: We have to install Nginx.
+•	Sudo yum install nginx -y
+•	Sudo systemctl enable nginx
+•	Sudo systemctl start nginx
+Step 6: We have to install flask using pip3.
+•	Pip3 install flask
+Step 7: Now we have to move app.py file.
+•	Python3 app.py
+If you get a error like package was not available we have install packages
+Step 8: Now we have to install packages.
+•	Pip3 install -r requirements.txt
+Then it will automatically deployed.
+Open browser and http://82.29.161.78:5001 it will open.
+
+Now we have to deploy using DOCKER
+
+Step 1: We have to install Docker.
+•	Sudo yum install docker -y
+•	Sudo systemctl enable docker 
+•	Sudo systemctl start docker
+Step 2: We have to open our project folder and we have to create file like Dockerfile.
+Step 3: we have to that script inside that file.
+
+
+Docker file:
+# Use an official Python image
+FROM python:3.9-slim
+
+# Set work directory
+WORKDIR /BetaHealth/
+# Copy everything
+COPY . .
+# Install dependencies
+RUN pip3 install --no-cache-dir -r requirements.txt
+# Expose the port Flask runs on
+EXPOSE 5001
+# Run the Flask app
+CMD ["python3", "app3.py"]
+
+Step 5: We have to create docker image by using that Dockerfile
+•	Docker build -t spyd/betahealth:latest
+Step 6: We have to run container using that docker images.
+•	Docker run -d -p 5001:5001 spyd/betahealth:latest.
+Now you can check that in browser. It will work.
+CI/CD FOR BETA HEALTH (JENKINS):
+
+pipeline {
+    agent any
+
+    environment {
+        DOCKERHUB_CREDENTIALS = 'beta-cred'   // Jenkins credentials ID
+        DOCKERHUB_USER = 'spydshasi'                // Your Docker Hub username
+        IMAGE_NAME = "spydshasi/betahealth"
+        CONTAINER_NAME = "betahealth-backend"
+        PORT_MAPPING = "5001:5001"
+        TAG = "latest"
+        SOURCE_PATH="/BetaHealth/static/images"
+        TARGET_PATH="/var/www/btahealth-upload-images"
+    }
+
+    stages {
+        stage('Copy Images from Container') {
+            steps {
+                sh ''' 
+                   rm -rf /var/www/btahealth-upload-images/*
+                   docker cp "$CONTAINER_NAME:$SOURCE_PATH" "$TARGET_PATH"
+            
+                '''
+            }
+        }
+        stage('Clone Repository') {
+            steps {
+                git branch: 'main', url: 'https://github.com/spydtech/BetaHealth.git'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh 'docker build -t $IMAGE_NAME:$TAG .'
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: "${DOCKERHUB_CREDENTIALS}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+                    sh '''
+                        echo "$PASSWORD" | docker login -u "$USERNAME" --password-stdin
+                        docker push $IMAGE_NAME:$TAG
+                    '''
+                }
+            }
+        }
+
+        stage('Stop Old Container') {
+            steps {
+                sh '''
+                if [ $(docker ps -q -f name=$CONTAINER_NAME) ]; then
+                    docker stop $CONTAINER_NAME
+                    docker rm $CONTAINER_NAME
+                fi
+                '''
+            }
+        }
+        stage('Clean Old BetaHealth Images') {
+            steps {
+                sh '''
+                echo "🧹 Cleaning old BetaHealth images..."
+                docker rmi $(docker images $IMAGE_NAME --format "{{.ID}}" | tail -n +2) || true
+                '''
+            }
+        }
+        stage('Run New Container') {
+            steps {
+               // sh '''
+                   // docker run -d \
+                    //--restart always \
+                    //--name $CONTAINER_NAME \
+                    //-p $PORT_MAPPING \
+                    //-v /var/www/btahealth-upload-images:/BetaHealth/static/images \
+                   // $IMAGE_NAME
+       // '''
+       sh 'docker run -d --restart always --name $CONTAINER_NAME -p $PORT_MAPPING $IMAGE_NAME'
+   }
+   
+}
+        stage('Copy Images to New Container') {
+            steps {
+                sh 'docker cp /var/www/btahealth-upload-images/images/. betahealth-backend:/BetaHealth/static/images/'
+            }
+        }
+
+    }
+
+Nginx -Configuration File
+server {
+    server_name btahealth.com www.btahealth.com;
+    client_max_body_size 50M;
+
+    location /static/ {
+        proxy_pass http://localhost:5001/static/;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location / {
+        proxy_pass http://localhost:5001;  # Change to your app's port
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    listen 443 ssl; # managed by Certbot
+    ssl_certificate /etc/letsencrypt/live/btahealth.com/fullchain.pem; # managed by Certbot
+    ssl_certificate_key /etc/letsencrypt/live/btahealth.com/privkey.pem; # managed by Certbot
+    include /etc/letsencrypt/options-ssl-nginx.conf; # managed by Certbot
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem; # managed by Certbot
+
+
+}
+server {
+    if ($host = www.btahealth.com) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+    if ($host = btahealth.com) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+
+    listen 80;
+    server_name btahealth.com www.btahealth.com;
+    return 404; # managed by Certbot
+
+
+
+
+}
+
+
+
+ISSUES WE FACED :
+
+1.	We faced issue like new image storeing issue;
+•	We created a dummy folder in and copy those image to that folder when docker was recreateing or delete.if you relunched the docker container it will automatically move that images from dummy folder to docker container.
+•	Image was stored in these path /var/www/btahealth-upload-images (dummy folder). We have to copy to these docker container path /BetaHealth/static/images
+2.	We faced the issue like The error you’re seeing — “413 Request Entity Too Large” — comes from Nginx.
+•	It was like getting image size issue .i have fixed that issue adding client_max_body_size 50M; these line in nginx.conf like alias /etc/nginx/sites-available/btahealth file.
+
+
+
+
+Report by:
+                                    Sasipretham.M
