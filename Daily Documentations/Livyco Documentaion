@@ -1,0 +1,180 @@
+Deploying Livyco project using HOSTINGER
+ 
+Step-1:  We have to login our hostinger account and migrate out Domain names from Godaddyy Account.
+Step-2: Now purchase one vps(vritual private service) for deploying Backend.
+Step-3: Now we have to deploy on front end.
+Step-4: First we have to generate a Build files for front-end.
+Step-5: Now open that Hostinger navigate to website click dashboard after click that File manager in that you can find public_html folder open that and move your build file in public_html folder.
+Step-6: They are using mango db for livyco it will automatically connect when it was building stage.
+Step-10: Once check site was running or not
+Issue faced  : When you browse the domain link it will work.But of refresh we have to same page again its ok,But if you see different webpage to avoid that problem we have to do one thing.
+Step-11: Open that filemanger again go that public_html add one file like .htaccess in that file we have to add content like.
+Script:
+RewriteEngine On
+RewriteBase /
+RewriteRule ^index\.html$ - [L]
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.html [L]
+And save it. 
+Step-12: Now we have to deploy Backend of that project.
+Step-13:Open hostinger again go to VPS and copy that ip address open it in terminal.
+Step-14:Install git,nginx and Docker 
+Step-15: we are using CI/CD using jenkins
+Step-16: We have to encrypt the docker credentials.
+Step-17:->Jenkins->setting->credentials->globle->username password->enter ID
+Step-22: add script like 
+
+pipeline {
+    agent any
+
+    environment {
+        DOCKERHUB_CREDENTIALS = 'beta-cred'   // Jenkins credentials ID
+        DOCKERHUB_USER = 'spydshasi'                // Your Docker Hub username
+        IMAGE_NAME = "spydshasi/livycobackend"
+        CONTAINER_NAME = "livyco-backend"
+        PORT_MAPPING = "5000:5000"
+        TAG = "latest"
+    }
+
+    stages {
+       
+        stage('Clone Repository') {
+            steps {
+                git branch: 'main', url: 'https://github.com/spydtech/Livyco_Backend.git'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh 'docker build -t $IMAGE_NAME:$TAG .'
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: "${DOCKERHUB_CREDENTIALS}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+                    sh '''
+                        echo "$PASSWORD" | docker login -u "$USERNAME" --password-stdin
+                        docker push $IMAGE_NAME:$TAG
+                    '''
+                }
+            }
+        }
+
+        stage('Stop Old Container') {
+            steps {
+                sh '''
+                if [ $(docker ps -q -f name=$CONTAINER_NAME) ]; then
+                    docker stop $CONTAINER_NAME
+                    docker rm $CONTAINER_NAME
+                fi
+                '''
+            }
+        }
+        stage('Clean Old BetaHealth Images') {
+            steps {
+                sh '''
+                echo "🧹 Cleaning old BetaHealth images..."
+                docker rmi $(docker images $IMAGE_NAME --format "{{.ID}}" | tail -n +2) || true
+                '''
+            }
+        }
+        stage('Run New Container') {
+            steps {
+               
+       sh 'docker run -d --restart always --name $CONTAINER_NAME -p $PORT_MAPPING $IMAGE_NAME'
+   }
+   
+}
+    
+
+    }
+}
+ISSUE: Above container was running well but we want to remove .env file in Github account and we have to encrypt our .env file in Jenkins we have to access from Jenkins.
+->open->Jenkins settings->credentials->globe->secret file->add .env file->give ID to access.
+Now we have to update out pipeline script.
+SCRIPT:
+
+pipeline {
+    agent any
+
+    environment {
+        DOCKERHUB_CREDENTIALS = 'beta-cred'
+        DOCKERHUB_USER = 'spydshasi'
+        IMAGE_NAME = "spydshasi/livycobackend"
+        CONTAINER_NAME = "livyco-backend"
+        PORT_MAPPING = "5000:5000"
+        TAG = "latest"
+        ENV_CREDENTIALS = 'livyco-full-env-file'  // Added this line
+    }
+
+    stages {
+       
+        stage('Clone Repository') {
+            steps {
+                git branch: 'main', url: 'https://github.com/spydtech/Backend-Livyco.git'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                sh 'docker build -t $IMAGE_NAME:$TAG .'
+            }
+        }
+
+        stage('Push to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(credentialsId: "${DOCKERHUB_CREDENTIALS}", usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+                    sh '''
+                        echo "$PASSWORD" | docker login -u "$USERNAME" --password-stdin
+                        docker push $IMAGE_NAME:$TAG
+                    '''
+                }
+            }
+        }
+
+        stage('Stop Old Container') {
+            steps {
+                sh '''
+                if [ $(docker ps -q -f name=$CONTAINER_NAME) ]; then
+                    docker stop $CONTAINER_NAME
+                    docker rm $CONTAINER_NAME
+                fi
+                '''
+            }
+        }
+        
+        stage('Clean Old Images') {
+            steps {
+                sh '''
+                echo "🧹 Cleaning old images..."
+                docker rmi $(docker images $IMAGE_NAME --format "{{.ID}}" | tail -n +2) || true
+                '''
+            }
+        }
+        
+        stage('Run New Container') {
+            steps {
+                withCredentials([file(credentialsId: "${ENV_CREDENTIALS}", variable: 'ENV_FILE_PATH')]) {  // Changed to file()
+                    sh '''
+                        # Copy the secret file to a known location
+                        cp "$ENV_FILE_PATH" /tmp/livyco.env
+                        chmod 600 /tmp/livyco.env
+                        
+                        docker run -d \
+                            --restart always \
+                            --name $CONTAINER_NAME \
+                            -p $PORT_MAPPING \
+                            --env-file /tmp/livyco.env \
+                            $IMAGE_NAME:$TAG
+                        
+                        # Clean up the temp file
+                        rm -f /tmp/livyco.env
+                    '''
+                }
+            }
+        }	
+    }
+}
+=====================================================================================
